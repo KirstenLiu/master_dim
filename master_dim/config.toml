@@ -6,10 +6,10 @@ account = "TERAGONIA-PACKER"
 user = "KLIU@RANDALLFOODS.COM"
 authenticator = "externalbrowser"
 client_store_temporary_credential = true
-role = "PUBLIC"
-database = "SOURCES"
+role = "RL_EDW_DEVELOPERS"
+database = "PRD_EDW"
 warehouse = "WH_EDW_DEVELOPERS"
-schema = "PUBLIC"
+schema = "FINAL_OUTPUT"
 
 [connections.testingconnection]
 account = "TERAGONIA-PACKER"
