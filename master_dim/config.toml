@@ -1,0 +1,21 @@
+default_connection_name = "myconnection"
+
+[connections]
+[connections.myconnection]
+account = "TERAGONIA-PACKER"
+user = "KLIU@RANDALLFOODS.COM"
+authenticator = "externalbrowser"
+client_store_temporary_credential = true
+role = "PUBLIC"
+database = "SOURCES"
+warehouse = "WH_EDW_DEVELOPERS"
+schema = "PUBLIC"
+
+[connections.testingconnection]
+account = "TERAGONIA-PACKER"
+user = "KLIU@RANDALLFOODS.COM"
+
+[cli.logs]
+save_logs = true
+level = "info"
+path = "/home/KirstenLiu/.snowflake/logs"
