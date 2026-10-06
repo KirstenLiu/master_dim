@@ -4,6 +4,16 @@ import tomllib
 from snowflake.core import Root
 from snowflake.snowpark import Session
 
+import logging
+
+logging.basicConfig(
+    level=logging.INFO, # Capture INFO, WARNING, ERROR, and CRITICAL
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S',
+    filename='master_dim.log', # Omit this to log straight to the console
+    filemode='w'        # 'w' overwrites the file; 'a' appends (default)
+)
+
 with open("./config.toml", "rb") as config_f:
     config = tomllib.load(config_f)
 
@@ -24,7 +34,8 @@ session.close()
 #print(df.head())
 
 # fields in common and on snowflake
-col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "brand_description"]
+col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id"]
+direct_mapping = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
 
 #astra
 astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
@@ -34,8 +45,46 @@ astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
 
 row_len = 10 #len(astra_df)
 for i in range(0, row_len): 
+    result =[]
+
     row = astra_df.iloc[i].to_dict()
     print(row["item_id"])
 
-    trade = df_trade.loc[df_trade["item_id"] == row["item_id"], "trade_vs_processed"]
-    print(trade)
+    bone = row["Bone"]
+    if bone != "BNLS" and bone !="B/I":
+        print("bone should only be BNLS or B/I, but now bone is %s", bone)
+        logging.warning("bone should only be BNLS or B/I, but now bone is %s", bone)
+
+    for key in direct_mapping:
+        if key in row:
+            result.append(row[key])
+        else:
+            result.append(None)
+
+    # product_category_description, product_sub_category_description, product_line_description
+    warehouse_id = row["warehouse_id"]
+    category = ""
+    if warehouse_id == "AYERS":
+        category = row["product_category_description"]
+    elif warehouse_id == "50th":
+        category = row["product_sub_category_description"]
+    elif warehouse_id == "Fruitland":
+        category = row["pack_type"]
+    else:
+        logging.warning("unknown warehouse_id occur: %s", warehouse_id)
+
+    #print(category)
+    result.append(category)
+    #placeholder for pricing_formula
+    result.append("")
+    result.append(warehouse_id)
+
+    print(result, len(result))
+
+    
+
+    
+
+    
+
+    
