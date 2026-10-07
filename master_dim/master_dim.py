@@ -23,19 +23,35 @@ session = Session.builder.configs(config["connections"]["myconnection"]).create(
 root = Root(session)
 #df = session.table("your_table_name").to_pandas()
 
-# past two years + weight > 0
-sql_stat_invoice = 'select * from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE where "invoice_date" >= dateadd(year, -2, current_date()) and "weight" > 0;'
-df = session.sql(sql_stat_invoice).to_pandas()
-
-sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
-df_trade = session.sql(sql_stat_trade).to_pandas()
-session.close()
-
-#print(df.head())
-
 # fields in common and on snowflake
 col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id"]
 direct_mapping = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
+
+partial_state = 'select "item_id", "system",'
+for col in col_on_snowflake:
+    if col != "item_id" and col != "system":
+        line = '    listagg(distinct "'+col+'", '+"""', ')            as """+'"'+col+'",\n'
+        partial_state = partial_state + line
+
+partial_state = partial_state[:-2] +"""\nfrom PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE
+where "invoice_date" >= dateadd(year, -1, current_date()) and "weight" > 0
+group by "item_id", "system"
+order by "item_id" desc"""
+
+#print(partial_state)
+
+# past two years + weight > 0 ##originally two years
+#sql_stat_invoice = 'select * from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE where "invoice_date" >= dateadd(year, -2, current_date()) and "weight" > 0;'
+
+# change to  past one year +  weight > 0 on unique item_id on invoice
+sql_stat_invoice = partial_state
+df = session.sql(sql_stat_invoice).to_pandas()
+
+#sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
+#df_trade = session.sql(sql_stat_trade).to_pandas()
+session.close()
+
+#print(df.head())
 
 #astra
 astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
