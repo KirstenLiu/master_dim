@@ -1,4 +1,4 @@
-import os
+import re
 import tomllib
 
 from snowflake.core import Root
@@ -7,100 +7,129 @@ from snowflake.snowpark import Session
 import logging
 
 logging.basicConfig(
-    level=logging.INFO, # Capture INFO, WARNING, ERROR, and CRITICAL
+    level=logging.DEBUG, # Capture INFO, WARNING, ERROR, and CRITICAL
     format='%(asctime)s - %(levelname)s - %(message)s',
     datefmt='%Y-%m-%d %H:%M:%S',
     filename='master_dim.log', # Omit this to log straight to the console
     filemode='w'        # 'w' overwrites the file; 'a' appends (default)
 )
 
-with open("./config.toml", "rb") as config_f:
-    config = tomllib.load(config_f)
+def cal_lean_point(item_desc: str) -> str:
+    #test
+    item_desc = "wejhr kjh 45/55 sweijot"
+    pattern = r"\d{2}\/\d{2}"
 
-# print(config)  # careful: prints your password
-
-session = Session.builder.configs(config["connections"]["myconnection"]).create()
-root = Root(session)
-#df = session.table("your_table_name").to_pandas()
-
-# fields in common and on snowflake
-col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id"]
-direct_mapping = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
-
-partial_state = 'select "item_id", "system",'
-for col in col_on_snowflake:
-    if col != "item_id" and col != "system":
-        line = '    listagg(distinct "'+col+'", '+"""', ')            as """+'"'+col+'",\n'
-        partial_state = partial_state + line
-
-partial_state = partial_state[:-2] +"""\nfrom PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE
-where "invoice_date" >= dateadd(year, -1, current_date()) and "weight" > 0
-group by "item_id", "system"
-order by "item_id" desc"""
-
-#print(partial_state)
-
-# past two years + weight > 0 ##originally two years
-#sql_stat_invoice = 'select * from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE where "invoice_date" >= dateadd(year, -2, current_date()) and "weight" > 0;'
-
-# change to  past one year +  weight > 0 on unique item_id on invoice
-sql_stat_invoice = partial_state
-df = session.sql(sql_stat_invoice).to_pandas()
-
-#sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
-#df_trade = session.sql(sql_stat_trade).to_pandas()
-session.close()
-
-#print(df.head())
-
-#astra
-astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
-
-#aspen, empty for now from snowflake, for future logic
-#aspen_df = df.loc[df["system"] == "Aspen", col_on_snowflake]
-
-row_len = 10 #len(astra_df)
-for i in range(0, row_len): 
-    result =[]
-
-    row = astra_df.iloc[i].to_dict()
-    print(row["item_id"])
-
-    bone = row["Bone"]
-    if bone != "BNLS" and bone !="B/I":
-        print("bone should only be BNLS or B/I, but now bone is %s", bone)
-        logging.warning("bone should only be BNLS or B/I, but now bone is %s", bone)
-
-    for key in direct_mapping:
-        if key in row:
-            result.append(row[key])
-        else:
-            result.append(None)
-
-    # product_category_description, product_sub_category_description, product_line_description
-    warehouse_id = row["warehouse_id"]
-    category = ""
-    if warehouse_id == "AYERS":
-        category = row["product_category_description"]
-    elif warehouse_id == "50th":
-        category = row["product_sub_category_description"]
-    elif warehouse_id == "Fruitland":
-        category = row["pack_type"]
+    lean_point = ""
+    positions = [match.start() for match in re.finditer(pattern, item_desc)]
+    if len(positions) == 1:
+        lean_point = item_desc[positions[0]:positions[0]+5]
+        logging.debug(lean_point)
+        front = int(lean_point[:2])
+        rear = int(lean_point[3:])
+        if front+rear == 100:
+            logging.debug("front %d, rear %d in lean_point %s", front, rear, lean_point)
+            return lean_point
     else:
-        logging.warning("unknown warehouse_id occur: %s", warehouse_id)
+        logging.debug(item_desc)
+    return ""
 
-    #print(category)
-    result.append(category)
-    #placeholder for pricing_formula
-    result.append("")
-    result.append(warehouse_id)
+if __name__ == "__main__":
+    with open("./config_deploy.toml", "rb") as config_f:
+        config = tomllib.load(config_f)
 
-    print(result, len(result))
+    # print(config)  # careful: prints your password
 
-    
+    session = Session.builder.configs(config["connections"]["myconnection"]).create()
+    root = Root(session)
+    #df = session.table("your_table_name").to_pandas()
 
-    
+    # fields in common and on snowflake
+    col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id"]
+    direct_mapping = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
 
-    
+    partial_state = 'select "item_id", "system",'
+    for col in col_on_snowflake:
+        if col != "item_id" and col != "system":
+            line = '    listagg(distinct "'+col+'", '+"""', ')            as """+'"'+col+'",\n'
+            partial_state = partial_state + line
 
-    
+    partial_state = partial_state[:-2] +"""\nfrom PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE
+    where "invoice_date" >= dateadd(year, -1, current_date()) and "weight" > 0
+    group by "item_id", "system"
+    order by "item_id" desc"""
+
+    #print(partial_state)
+
+    # past two years + weight > 0 ##originally two years
+    #sql_stat_invoice = 'select * from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE where "invoice_date" >= dateadd(year, -2, current_date()) and "weight" > 0;'
+
+    # change to  past one year +  weight > 0 on unique item_id on invoice
+    sql_stat_invoice = partial_state
+    df = session.sql(sql_stat_invoice).to_pandas()
+
+    #sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
+    #df_trade = session.sql(sql_stat_trade).to_pandas()
+    session.close()
+
+    #print(df.head())
+
+    #astra
+    astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
+
+    #aspen, empty for now from snowflake, for future logic
+    #aspen_df = df.loc[df["system"] == "Aspen", col_on_snowflake]
+
+    row_len = 10 #len(astra_df)
+    for i in range(0, row_len): 
+        result =[]
+
+        row = astra_df.iloc[i].to_dict()
+        logging.debug("item_id: %s", row["item_id"])
+
+        bone = row["Bone"]
+        if bone != "BNLS" and bone !="B/I":
+            print("bone should only be BNLS or B/I, but now bone is %s", bone)
+            logging.warning("bone should only be BNLS or B/I, but now bone is %s", bone)
+
+        for key in direct_mapping:
+            if key in row:
+                result.append(row[key])
+            else:
+                result.append(None)
+
+        # product_category_description, product_sub_category_description, product_line_description
+        warehouse_id = row["warehouse_id"]
+        category = ""
+        if warehouse_id == "AYERS":
+            category = row["product_category_description"]
+        elif warehouse_id == "50th":
+            category = row["product_sub_category_description"]
+        elif warehouse_id == "Fruitland":
+            category = row["pack_type"]
+        else:
+            logging.warning("unknown warehouse_id occur: %s", warehouse_id)
+
+        #print(category)
+        result.append(category)
+        #placeholder for pricing_formula
+        result.append("")
+        result.append(warehouse_id)
+        
+        #COMCODE
+
+        #placeholder for Purchase Category, Operations Category, Inventory KPI Category
+        result.append("")
+        result.append("")
+        result.append("")
+
+        logging.debug(row["item_description"])
+        #parse lean point, only for ground beef
+        cal_lean_point(row["item_description"])
+
+        #print(result, len(result))
+
+        
+
+        
+
+        
