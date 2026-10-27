@@ -66,8 +66,8 @@ if __name__ == "__main__":
     df = session.sql(sql_stat_invoice).to_pandas()
 
     # Astra, only for backfill
-    sql_stat_comcode_astra = """SELECT "itmiid", "itmit5", "itmdes", "itmtyp" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
-    df_comcode = session.sql(sql_stat_comcode_astra).to_pandas()
+    sql_stat_comcode_astra = """SELECT "itmiid", "itmit5", "itmdes", "itmtyp", "itmmgl" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
+    df_itmmas = session.sql(sql_stat_comcode_astra).to_pandas()
     
     #sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
     #df_trade = session.sql(sql_stat_trade).to_pandas()
@@ -78,12 +78,19 @@ if __name__ == "__main__":
     #astra
     astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
     comcode_astra_dict = dict(zip(
-        df_comcode["itmiid"].fillna("").astype(str).str.strip(), 
-        zip(df_comcode["itmit5"].fillna("").astype(str).str.strip(), df_comcode["itmdes"].fillna("").astype(str).str.strip())
+        df_itmmas["itmiid"].fillna("").astype(str).str.strip(), 
+        zip(df_itmmas["itmit5"].fillna("").astype(str).str.strip(), df_itmmas["itmdes"].fillna("").astype(str).str.strip())
         ))
     item_type_astra_dict = dict(zip(
-        df_comcode["itmiid"].fillna("").astype(str).str.strip(), df_comcode["itmtyp"].fillna("").astype(str).str.strip()
+        df_itmmas["itmiid"].fillna("").astype(str).str.strip(), df_itmmas["itmtyp"].fillna("").astype(str).str.strip()
     ))
+
+    item_kind_astra_dict = dict(zip(
+        df_itmmas["itmiid"].fillna("").astype(str).str.strip(), df_itmmas["itmmgl"].fillna("").astype(str).str.strip()
+    ))
+
+    fg_set = {'BEEP', 'POLV', 'POLP', 'BEEV', 'PORV', 'PORP'}
+    rm_set = {'BEEF', 'POLT', 'PORK', 'BEEW', 'PORW', 'POLW'}
 
     #Aspen, empty for now from snowflake, for future logic
     #aspen_df = df.loc[df["system"] == "Aspen" or df.loc[df["system"] == "Canopy", col_on_snowflake]
@@ -120,13 +127,12 @@ if __name__ == "__main__":
         else:
             logging.warning("unknown warehouse_id occur: %s", warehouse_id)
 
-        #print(category)
         result.append(category)
-        #placeholder for pricing_formula
+        #placeholder for pricing_formula: TODO:: read directly from weekly excels
         result.append("")
         result.append(warehouse_id)
         
-        #COMCODE placeholder
+        #COMCODE
         comcode = ""
         if row["system"] == "Astra":
             if item_id in comcode_astra_dict:
@@ -134,7 +140,7 @@ if __name__ == "__main__":
             if comcode == "":
                 logging.warning("no commcode found for item_id %s", item_id)
         elif row["system"] == "Aspen" or row["system"] == "Canopy":
-            #comcode_adjest for aspen
+            #comcode_adjest for aspen in future
             pass
             '''"//aspen
             SELECT
@@ -156,6 +162,7 @@ if __name__ == "__main__":
                 comcode_description = str(comcode_astra_dict[item_id][1]).strip()
         elif row["system"] == "Aspen" or row["system"] == "Canopy":
             pass
+            #comcode_desc for aspen in the future
             '''
                 WITH products AS (
         SELECT
@@ -189,7 +196,7 @@ if __name__ == "__main__":
             logging.error("System not recognized!! System: %s", row["system"])
         result.append(comcode_description)
         
-        #parse item_type //Romir: skip it if it's complex
+        #parse item_type ## ask team to double check for sure
         item_type = ""
         if row["system"] == "Astra":
             item_type = item_type_astra_dict.get(item_id)
@@ -198,6 +205,14 @@ if __name__ == "__main__":
         result.append(item_type)
 
         #parse item_kind
+        item_kind = "Other"
+        item_kinds = item_kind_astra_dict.get(item_id)
+        item_kinds = item_kinds.upper()
+        if item_kinds in fg_set:
+            item_kind = 'Finished Good'
+        if item_kinds in rm_set:
+            item_kind = 'Raw Material'
+        result.append(item_kind)
 
         #placeholder for Purchase Category, Operations Category, Inventory KPI Category
         result.append("")
