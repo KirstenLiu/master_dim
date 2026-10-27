@@ -189,7 +189,7 @@ if __name__ == "__main__":
             logging.error("System not recognized!! System: %s", row["system"])
         result.append(comcode_description)
         
-        #parse item_type //Romir: skip it
+        #parse item_type //Romir: skip it if it's complex
         item_type = ""
         if row["system"] == "Astra":
             item_type = item_type_astra_dict.get(item_id)
