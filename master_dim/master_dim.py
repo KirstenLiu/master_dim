@@ -77,18 +77,22 @@ if __name__ == "__main__":
 
     #astra
     astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
-    comcode_astra_dict = dict(zip(df_comcode["itmiid"].astype(str).str.strip(), (df_comcode["itmit5"].astype(str).str.strip(), df_comcode["itmdes"].astype(str).str.strip())))
+    comcode_astra_dict = dict(zip(
+        df_comcode["itmiid"].astype(str).str.strip(), 
+        zip(df_comcode["itmit5"].astype(str).str.strip(), df_comcode["itmdes"].astype(str).str.strip())
+        ))
 
     #Aspen, empty for now from snowflake, for future logic
     #aspen_df = df.loc[df["system"] == "Aspen" or df.loc[df["system"] == "Canopy", col_on_snowflake]
 
-    row_len = 10 #len(astra_df)
+    row_len = len(astra_df)
     for i in range(0, row_len): 
         # TODO: change this into write into orders as header_row dic implies
         result =[]
 
         row = astra_df.iloc[i].to_dict()
-        logging.debug("item_id: %s", row["item_id"])
+        item_id = str(row["item_id"]).strip()
+        logging.debug("item_id: %s", item_id)
 
         bone = row["Bone"]
         if bone != "BNLS" and bone !="B/I":
@@ -97,7 +101,7 @@ if __name__ == "__main__":
 
         for key in direct_mapping:
             if key in row:
-                result.append(row[key])
+                result.append(str(row[key]).strip())
             else:
                 result.append(None)
 
@@ -105,11 +109,11 @@ if __name__ == "__main__":
         warehouse_id = row["warehouse_id"]
         category = ""
         if warehouse_id == "AYERS":
-            category = row["product_category_description"]
+            category = str(row["product_category_description"]).strip()
         elif warehouse_id == "50th":
-            category = row["product_sub_category_description"]
+            category = str(row["product_sub_category_description"]).strip()
         elif warehouse_id == "Fruitland":
-            category = row["pack_type"]
+            category = str(row["pack_type"]).strip()
         else:
             logging.warning("unknown warehouse_id occur: %s", warehouse_id)
 
@@ -122,10 +126,10 @@ if __name__ == "__main__":
         #COMCODE placeholder
         comcode = ""
         if row["system"] == "Astra":
-            if row["item_id"] in comcode_astra_dict:
-                comcode = comcode_astra_dict[row["item_id"]][0]
+            if item_id in comcode_astra_dict:
+                comcode = str(comcode_astra_dict[item_id][0]).strip()
             if comcode == "":
-                logging.warning("no commcode found for item_id %s", row["item_id"])
+                logging.warning("no commcode found for item_id %s", item_id)
         elif row["system"] == "Aspen" or row["system"] == "Canopy":
             #comcode_adjest for aspen
             pass
@@ -139,14 +143,14 @@ if __name__ == "__main__":
             WHERE NOT (p.""Comment1"" IS NULL AND p.""Comment2"" IS NULL)
             ORDER BY p.""ProductKey"";"'''
         else:
-            logging.error("System not recognized!! System: ", row["system"])
+            logging.error("System not recognized!! System: %s", row["system"])
         result.append(comcode)
 
         #COMCODE_DESCRIPTION
         comcode_description = ""
         if row["system"] == "Astra":
-            if row["item_id"] in comcode_astra_dict:
-                comcode_description = comcode_astra_dict[row["item_id"]][1]
+            if item_id in comcode_astra_dict:
+                comcode_description = str(comcode_astra_dict[item_id][1]).strip()
         elif row["system"] == "Aspen" or row["system"] == "Canopy":
             pass
             '''
@@ -179,9 +183,11 @@ if __name__ == "__main__":
     ORDER BY pr."ProductCode";
             '''
         else:
-            logging.error("System not recognized!! System: ", row["system"])
+            logging.error("System not recognized!! System: %s", row["system"])
         result.append(comcode_description)
-        #parse item_type //need to ask in BI chat for input / ask Romir in sf
+        
+        #parse item_type //Romir: skip it
+
 
         #parse item_kind
 
@@ -201,7 +207,7 @@ if __name__ == "__main__":
         #sum of the weight / sum of cases for same item (past year)
         dict_item_sum_weight = {}
         dict_item_sum_case = {}
-        if row["system"] == 'Canopy':
+        if row["system"] == 'Aspen' or row["system"] == 'Canopy':
             #grindbeef cal for all items in Canopy 
             weights = numpy.fromstring(row["qty_delivered"], dtype=float, sep=",")
             cases = numpy.fromstring(row["qty_ordered"], dtype=float, sep=",")
@@ -210,21 +216,21 @@ if __name__ == "__main__":
             cases = numpy.fromstring(row["cases"], dtype=float, sep=",")
 
         for weight in weights:
-            if row["item_id"] in dict_item_sum_weight:
-                dict_item_sum_weight[row["item_id"]] += weight
+            if item_id in dict_item_sum_weight:
+                dict_item_sum_weight[item_id] += weight
             else:
-                dict_item_sum_weight[row["item_id"]] = weight
+                dict_item_sum_weight[item_id] = weight
 
         for case in cases:
-            if row["item_id"] in dict_item_sum_case:
-                dict_item_sum_case[row["item_id"]] += case
+            if item_id in dict_item_sum_case:
+                dict_item_sum_case[item_id] += case
             else:
-                dict_item_sum_case[row["item_id"]] = case
+                dict_item_sum_case[item_id] = case
 
-        if dict_item_sum_case[row["item_id"]] == 0.0:
+        if dict_item_sum_case[item_id] == 0.0:
             weight_per_lb = 0.0
         else:
-            weight_per_lb = float(dict_item_sum_weight[row["item_id"]]/dict_item_sum_case[row["item_id"]])
+            weight_per_lb = float(dict_item_sum_weight[item_id]/dict_item_sum_case[item_id])
         result.append(weight_per_lb)
 
         
