@@ -80,7 +80,7 @@ if __name__ == "__main__":
     comcode_astra_dict = dict(zip(df_comcode["itmiid"].astype(str).str.strip(), (df_comcode["itmit5"].astype(str).str.strip(), df_comcode["itmdes"].astype(str).str.strip())))
 
     #Aspen, empty for now from snowflake, for future logic
-    #aspen_df = df.loc[df["system"] == "Aspen", col_on_snowflake]
+    #aspen_df = df.loc[df["system"] == "Aspen" or df.loc[df["system"] == "Canopy", col_on_snowflake]
 
     row_len = 10 #len(astra_df)
     for i in range(0, row_len): 
@@ -126,7 +126,7 @@ if __name__ == "__main__":
                 comcode = comcode_astra_dict[row["item_id"]][0]
             if comcode == "":
                 logging.warning("no commcode found for item_id %s", row["item_id"])
-        elif row["system"] == "Aspen":
+        elif row["system"] == "Aspen" or row["system"] == "Canopy":
             #comcode_adjest for aspen
             pass
             '''"//aspen
@@ -147,8 +147,37 @@ if __name__ == "__main__":
         if row["system"] == "Astra":
             if row["item_id"] in comcode_astra_dict:
                 comcode_description = comcode_astra_dict[row["item_id"]][1]
-        elif df["system"] == "Aspen":
+        elif row["system"] == "Aspen" or row["system"] == "Canopy":
             pass
+            '''
+                WITH products AS (
+        SELECT
+            p."ProductCode",
+            p."Comment1",
+            p."Comment2",
+            REGEXP_SUBSTR(p."Comment1", '^[[:space:]]*com[[:space:]]*([0-9]+)', 1, 1, 'ie', 1) AS "Comment3"
+        FROM SOURCES.SRC_ASPEN.SRC_ASPEN_IC_PRODUCTS p
+        WHERE TRIM(p."Comment1") ILIKE 'com%'
+    ),
+    comcode_desc AS (
+        SELECT
+            TRIM(m."Comcode") AS "Comcode",
+            m."Item"          AS "ComcodeDescription"
+        FROM PRD_EDW.FINAL_OUTPUT_MARKET_DATA.COMPLETE_DAILY_MARKET_INDEX_DATA m
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY TRIM(m."Comcode") ORDER BY m."DATE" DESC) = 1
+    )
+    SELECT
+        pr."ProductCode",
+        pr."Comment1",
+        pr."Comment2",
+        pr."Comment3",
+        pr."Comment3" || COALESCE(TRIM(pr."Comment2"), '') AS "Comment4",
+        cd."ComcodeDescription"
+    FROM products pr
+    LEFT JOIN comcode_desc cd
+        ON cd."Comcode" = pr."Comment3"
+    ORDER BY pr."ProductCode";
+            '''
         else:
             logging.error("System not recognized!! System: ", row["system"])
         result.append(comcode_description)
