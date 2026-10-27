@@ -15,7 +15,6 @@ logging.basicConfig(
 )
 
 def cal_lean_point(item_desc: str) -> str:
-    #test
     item_desc = "wejhr kjh 45/55 sweijot"
     pattern = r"\d{2}\/\d{2}"
 
@@ -37,14 +36,12 @@ if __name__ == "__main__":
     with open("./config_deploy.toml", "rb") as config_f:
         config = tomllib.load(config_f)
 
-    # print(config)  # careful: prints your password
-
     session = Session.builder.configs(config["connections"]["myconnection"]).create()
     root = Root(session)
     #df = session.table("your_table_name").to_pandas()
 
-    # fields in common and on snowflake
-    col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id"]
+    #fields in common and on snowflake
+    col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id", "qty_ordered", "qty_delivered", "weight", "cases"]
     direct_mapping = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
 
     partial_state = 'select "item_id", "system",'
@@ -67,6 +64,10 @@ if __name__ == "__main__":
     sql_stat_invoice = partial_state
     df = session.sql(sql_stat_invoice).to_pandas()
 
+    # Astra, only for backfill
+    sql_stat_commcode_astra = """SELECT "itmiid", "itmit5" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
+    df_commcode = session.sql(sql_stat_commcode_astra).to_pandas()
+    
     #sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
     #df_trade = session.sql(sql_stat_trade).to_pandas()
     session.close()
@@ -76,11 +77,12 @@ if __name__ == "__main__":
     #astra
     astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
 
-    #aspen, empty for now from snowflake, for future logic
+    #Aspen, empty for now from snowflake, for future logic
     #aspen_df = df.loc[df["system"] == "Aspen", col_on_snowflake]
 
     row_len = 10 #len(astra_df)
     for i in range(0, row_len): 
+        # TODO: change this into write into orders as header_row dic implies
         result =[]
 
         row = astra_df.iloc[i].to_dict()
@@ -97,7 +99,7 @@ if __name__ == "__main__":
             else:
                 result.append(None)
 
-        # product_category_description, product_sub_category_description, product_line_description
+        #product_category_description, product_sub_category_description, product_line_description
         warehouse_id = row["warehouse_id"]
         category = ""
         if warehouse_id == "AYERS":
@@ -115,7 +117,20 @@ if __name__ == "__main__":
         result.append("")
         result.append(warehouse_id)
         
-        #COMCODE
+        #COMCODE placeholder
+        comcode = ""
+        if df["system"] == "Astra":
+            comcode = df_commcode[""]
+        elif df["system"] == "Aspen":
+        #comcode_adjest for aspen
+        else:
+            logging.error("System not recognized!! System: ", df["system"])
+
+        #COMCODE_DESCRIPTION
+
+        #parse item_type //need to ask in BI chat for input / ask Romir in sf
+
+        #parse item_kind
 
         #placeholder for Purchase Category, Operations Category, Inventory KPI Category
         result.append("")
@@ -124,8 +139,27 @@ if __name__ == "__main__":
 
         logging.debug(row["item_description"])
         #parse lean point, only for ground beef
-        cal_lean_point(row["item_description"])
+        lean_point = cal_lean_point(row["item_description"])
+        result.append(lean_point)
 
+        #parse net weight/lb
+        weight = 0
+        cases = 0
+        if row["system"] == 'Canopy':
+            #grindbeef cal for all items in Canopy 
+            weight = row["qty_delivered"]
+            cases = row["qty_ordered"]
+        elif row["system"] == 'Astra':
+            weight = row["weight"]
+            cases = row["cases"]
+
+        if cases == 0:
+            weight_per_lb = 0
+        else:
+            weight_per_lb = weight/cases
+        result.append(weight_per_lb)
+
+        
         #print(result, len(result))
 
         
