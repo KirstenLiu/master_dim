@@ -66,7 +66,7 @@ if __name__ == "__main__":
     df = session.sql(sql_stat_invoice).to_pandas()
 
     # Astra, only for backfill
-    sql_stat_comcode_astra = """SELECT "itmiid", "itmit5", "itmdes" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
+    sql_stat_comcode_astra = """SELECT "itmiid", "itmit5", "itmdes", "itmtyp" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
     df_comcode = session.sql(sql_stat_comcode_astra).to_pandas()
     
     #sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
@@ -78,9 +78,12 @@ if __name__ == "__main__":
     #astra
     astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
     comcode_astra_dict = dict(zip(
-        df_comcode["itmiid"].astype(str).str.strip(), 
-        zip(df_comcode["itmit5"].astype(str).str.strip(), df_comcode["itmdes"].astype(str).str.strip())
+        df_comcode["itmiid"].fillna("").astype(str).str.strip(), 
+        zip(df_comcode["itmit5"].fillna("").astype(str).str.strip(), df_comcode["itmdes"].fillna("").astype(str).str.strip())
         ))
+    item_type_astra_dict = dict(zip(
+        df_comcode["itmiid"].fillna("").astype(str).str.strip(), df_comcode["itmtyp"].fillna("").astype(str).str.strip()
+    ))
 
     #Aspen, empty for now from snowflake, for future logic
     #aspen_df = df.loc[df["system"] == "Aspen" or df.loc[df["system"] == "Canopy", col_on_snowflake]
@@ -96,8 +99,8 @@ if __name__ == "__main__":
 
         bone = row["Bone"]
         if bone != "BNLS" and bone !="B/I":
-            print("bone should only be BNLS or B/I, but now bone is %s", bone)
-            logging.warning("bone should only be BNLS or B/I, but now bone is %s", bone)
+            print("bone should only be BNLS or B/I, but item {item_id} has bone {bone}", bone)
+            logging.warning("bone should only be BNLS or B/I, but item %s has bone %s", item_id, bone)
 
         for key in direct_mapping:
             if key in row:
@@ -187,7 +190,12 @@ if __name__ == "__main__":
         result.append(comcode_description)
         
         #parse item_type //Romir: skip it
-
+        item_type = ""
+        if row["system"] == "Astra":
+            item_type = item_type_astra_dict.get(item_id)
+        else:
+            pass
+        result.append(item_type)
 
         #parse item_kind
 
