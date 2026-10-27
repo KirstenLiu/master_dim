@@ -1,4 +1,5 @@
 import re
+import numpy
 import tomllib
 
 from snowflake.core import Root
@@ -15,7 +16,7 @@ logging.basicConfig(
 )
 
 def cal_lean_point(item_desc: str) -> str:
-    item_desc = "wejhr kjh 45/55 sweijot"
+    #item_desc = "testing: wejhr kjh 45/55 sweijot"
     pattern = r"\d{2}\/\d{2}"
 
     lean_point = ""
@@ -65,8 +66,8 @@ if __name__ == "__main__":
     df = session.sql(sql_stat_invoice).to_pandas()
 
     # Astra, only for backfill
-    sql_stat_commcode_astra = """SELECT "itmiid", "itmit5" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
-    df_commcode = session.sql(sql_stat_commcode_astra).to_pandas()
+    sql_stat_comcode_astra = """SELECT "itmiid", "itmit5", "itmdes" FROM SOURCES.SRC_ASTRA.SRC_ASTRA_ITMMAS WHERE "itmsts" = 'A'"""
+    df_comcode = session.sql(sql_stat_comcode_astra).to_pandas()
     
     #sql_stat_trade = 'select distinct "item_id", "trade_vs_processed" from PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_SALESFORECASTDATA'
     #df_trade = session.sql(sql_stat_trade).to_pandas()
@@ -76,6 +77,7 @@ if __name__ == "__main__":
 
     #astra
     astra_df = df.loc[df["system"] == "Astra", col_on_snowflake]
+    comcode_astra_dict = dict(zip(df_comcode["itmiid"].astype(str).str.strip(), (df_comcode["itmit5"].astype(str).str.strip(), df_comcode["itmdes"].astype(str).str.strip())))
 
     #Aspen, empty for now from snowflake, for future logic
     #aspen_df = df.loc[df["system"] == "Aspen", col_on_snowflake]
@@ -119,15 +121,37 @@ if __name__ == "__main__":
         
         #COMCODE placeholder
         comcode = ""
-        if df["system"] == "Astra":
-            comcode = df_commcode[""]
-        elif df["system"] == "Aspen":
-        #comcode_adjest for aspen
+        if row["system"] == "Astra":
+            if row["item_id"] in comcode_astra_dict:
+                comcode = comcode_astra_dict[row["item_id"]][0]
+            if comcode == "":
+                logging.warning("no commcode found for item_id %s", row["item_id"])
+        elif row["system"] == "Aspen":
+            #comcode_adjest for aspen
+            pass
+            '''"//aspen
+            SELECT
+                p.""ProductKey""   AS ""ProductKey"",
+                p.""ProductCode""  AS ""ProductCode"",
+                p.""Comment1""     AS ""Comment1"",
+                p.""Comment2""     AS ""Comment2""
+            FROM SOURCES.SRC_ASPEN.SRC_ASPEN_IC_PRODUCTS p
+            WHERE NOT (p.""Comment1"" IS NULL AND p.""Comment2"" IS NULL)
+            ORDER BY p.""ProductKey"";"'''
         else:
-            logging.error("System not recognized!! System: ", df["system"])
+            logging.error("System not recognized!! System: ", row["system"])
+        result.append(comcode)
 
         #COMCODE_DESCRIPTION
-
+        comcode_description = ""
+        if row["system"] == "Astra":
+            if row["item_id"] in comcode_astra_dict:
+                comcode_description = comcode_astra_dict[row["item_id"]][1]
+        elif df["system"] == "Aspen":
+            pass
+        else:
+            logging.error("System not recognized!! System: ", row["system"])
+        result.append(comcode_description)
         #parse item_type //need to ask in BI chat for input / ask Romir in sf
 
         #parse item_kind
@@ -143,24 +167,39 @@ if __name__ == "__main__":
         result.append(lean_point)
 
         #parse net weight/lb
-        weight = 0
-        cases = 0
+        weight = 0.0
+        cases = 0.0
+        #sum of the weight / sum of cases for same item (past year)
+        dict_item_sum_weight = {}
+        dict_item_sum_case = {}
         if row["system"] == 'Canopy':
             #grindbeef cal for all items in Canopy 
-            weight = row["qty_delivered"]
-            cases = row["qty_ordered"]
+            weights = numpy.fromstring(row["qty_delivered"], dtype=float, sep=",")
+            cases = numpy.fromstring(row["qty_ordered"], dtype=float, sep=",")
         elif row["system"] == 'Astra':
-            weight = row["weight"]
-            cases = row["cases"]
+            weights = numpy.fromstring(row["weight"], dtype=float, sep=",")
+            cases = numpy.fromstring(row["cases"], dtype=float, sep=",")
 
-        if cases == 0:
-            weight_per_lb = 0
+        for weight in weights:
+            if row["item_id"] in dict_item_sum_weight:
+                dict_item_sum_weight[row["item_id"]] += weight
+            else:
+                dict_item_sum_weight[row["item_id"]] = weight
+
+        for case in cases:
+            if row["item_id"] in dict_item_sum_case:
+                dict_item_sum_case[row["item_id"]] += case
+            else:
+                dict_item_sum_case[row["item_id"]] = case
+
+        if dict_item_sum_case[row["item_id"]] == 0.0:
+            weight_per_lb = 0.0
         else:
-            weight_per_lb = weight/cases
+            weight_per_lb = float(dict_item_sum_weight[row["item_id"]]/dict_item_sum_case[row["item_id"]])
         result.append(weight_per_lb)
 
         
-        #print(result, len(result))
+        print(result, len(result))
 
         
 
