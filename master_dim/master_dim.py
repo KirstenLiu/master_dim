@@ -4,7 +4,7 @@ import numpy
 import pandas
 import tomllib
 
-from pathmagic import File
+#from pathmagic import File
 from snowflake.core import Root
 from snowflake.snowpark import Session
 
@@ -20,6 +20,8 @@ logging.basicConfig(
     filename='master_dim.log', # Omit this to log straight to the console
     filemode='w'        # 'w' overwrites the file; 'a' appends (default)
 )
+
+EXCEL_FLAT_OUT = "./master_dim_output.xlsx"
 
 def cal_lean_point(item_desc: str) -> str:
     #item_desc = "testing: wejhr kjh 45/55 sweijot"
@@ -39,7 +41,7 @@ def cal_lean_point(item_desc: str) -> str:
         logging.debug(item_desc)
     return ""
 
-def sharepoint_auth_read(relative_url: str) -> pandas.DataFrame:
+'''def sharepoint_auth_read(relative_url: str) -> pandas.DataFrame:
         with open("./config_sharepoint.toml", "rb") as config_f:
                 config = tomllib.load(config_f)
         sharepoint_url = config["excel.input"]["url"]
@@ -58,7 +60,7 @@ def sharepoint_auth_read(relative_url: str) -> pandas.DataFrame:
         bytes_file_obj.seek(0)
 
         df = pandas.read_excel(bytes_file_obj)
-        return df
+        return df'''
 
 #def write_sharepoint():
 
@@ -72,7 +74,7 @@ if __name__ == "__main__":
 
     #fields in common and on snowflake
     col_on_snowflake = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description", "product_category_description", "product_sub_category_description", "warehouse_id", "qty_ordered", "qty_delivered", "weight", "cases"]
-    direct_mapping = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
+    header = ["system", "item_id", "item_description", "merchandise_class", "product_class", "product_line", "species", "mfg_type", "meat_type", "price_uom", "purchase_uom", "forecast_group", "pack_type", "rm_product_class", "Bone", "brand_description"]
 
     partial_state = 'select "item_id", "system",'
     for col in col_on_snowflake:
@@ -129,11 +131,12 @@ if __name__ == "__main__":
 
     #Aspen, empty for now from snowflake, for future logic
     #aspen_df = df.loc[df["system"] == "Aspen" or df.loc[df["system"] == "Canopy", col_on_snowflake]
-
+    results = []
     row_len = len(astra_df)
     for i in range(0, row_len): 
         # TODO: change this into write into orders as header_row dic implies
         result =[]
+        mapping_header = []
 
         row = astra_df.iloc[i].to_dict()
         item_id = str(row["item_id"]).strip()
@@ -141,10 +144,10 @@ if __name__ == "__main__":
 
         bone = row["Bone"]
         if bone != "BNLS" and bone !="B/I":
-            print("bone should only be BNLS or B/I, but item {item_id} has bone {bone}", bone)
+            print(f"bone should only be BNLS or B/I, but item {item_id} has bone {bone}")
             logging.warning("bone should only be BNLS or B/I, but item %s has bone %s", item_id, bone)
 
-        for key in direct_mapping:
+        for key in header:
             if key in row:
                 result.append(str(row[key]).strip())
             else:
@@ -161,10 +164,13 @@ if __name__ == "__main__":
             category = str(row["pack_type"]).strip()
         else:
             logging.warning("unknown warehouse_id occur: %s", warehouse_id)
-
+        mapping_header.append("category")
         result.append(category)
+
         #placeholder for pricing_formula: TODO:: read directly from weekly excels
+        mapping_header.append("pricing_formula")
         result.append("")
+        mapping_header.append("warehouse_id")
         result.append(warehouse_id)
         
         #COMCODE
@@ -188,6 +194,7 @@ if __name__ == "__main__":
             ORDER BY p.""ProductKey"";"'''
         else:
             logging.error("System not recognized!! System: %s", row["system"])
+        mapping_header.append("COMCODE")
         result.append(comcode)
 
         #COMCODE_DESCRIPTION
@@ -229,6 +236,7 @@ if __name__ == "__main__":
             '''
         else:
             logging.error("System not recognized!! System: %s", row["system"])
+        mapping_header.append("COMCODE_DESCRIPTION")
         result.append(comcode_description)
         
         #parse item_type ## ask team to double check for sure
@@ -237,6 +245,7 @@ if __name__ == "__main__":
             item_type = item_type_astra_dict.get(item_id, "")
         else:
             pass
+        mapping_header.append("item_type")
         result.append(item_type)
 
         #parse item_kind
@@ -247,16 +256,21 @@ if __name__ == "__main__":
             item_kind = 'Finished Good'
         if item_kinds in rm_set:
             item_kind = 'Raw Material'
+        mapping_header.append("item_kind")
         result.append(item_kind)
 
         #placeholder for Purchase Category, Operations Category, Inventory KPI Category
+        mapping_header.append("Purchase Category")
         result.append("")
+        mapping_header.append("Operations Category")
         result.append("")
+        mapping_header.append("Inventory KPI Category")
         result.append("")
 
         logging.debug(row["item_description"])
         #parse lean point, only for ground beef
         lean_point = cal_lean_point(row["item_description"])
+        mapping_header.append("Lean Point")
         result.append(lean_point)
 
         #parse net weight/lb
@@ -289,19 +303,24 @@ if __name__ == "__main__":
             weight_per_lb = 0.0
         else:
             weight_per_lb = float(dict_item_sum_weight[item_id]/dict_item_sum_case[item_id])
+        mapping_header.append("Net Weight/Lb")
         result.append(weight_per_lb)
 
-        
-        print(result, len(result))
+        results.append(result)
 
         #data audit
         '''COMCODE_DESCRIPTION is the item description. itmdes in ITMMAS is the item's own description, so all 238 output rows have COMCODE_DESCRIPTION equal to item_description. The 13 conflicts are where the file has the real USDA text, e.g. 1723931: B/S LEG MEAT 4/10 CVP vs UB Chicken, East Whl Leg Mt, 4/10 EBP. The description needs to come from a comcode lookup instead, such as COMPLETE_DAILY_MARKET_INDEX_DATA like the Aspen SQL in your comments.
 rm_product_class has several values per item. 171 of the 187 conflicts are listagg lists like LBST, LWNG, DTGH, and in 128 of them the file's value is one of the values in the list. Another 17 are cases where the file has 0. This is the same listagg issue as warehouse_id, and needs one rule for picking a single value.'''
 
-# write into excel
+    #write into excel
+    header = header + mapping_header
+    print("Write %d col from header %s of %d col from results, total %d rows" % (len(header), header, len(results[0]), len(results)))
+    logging.debug("Write %d col from header %s of %d col from results, total %d rows", len(header), header, len(results[0]), len(results))
+    df_result = pandas.DataFrame(results, columns=header)
+    df_result.to_excel(EXCEL_FLAT_OUT, index=False)
 
 #read from sharepoint to compare item_id in df
-df = sharepoint_auth_read("/sites/Snowflake/Shared Documents/Forms/Master Dimension.xlsx")
+#df = sharepoint_auth_read("/sites/Snowflake/Shared Documents/Forms/Master Dimension.xlsx")
 
         
 
