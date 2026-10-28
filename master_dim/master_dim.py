@@ -1,11 +1,15 @@
+import io
 import re
 import numpy
+import pandas
 import tomllib
 
+from pathmagic import File
 from snowflake.core import Root
 from snowflake.snowpark import Session
 
-#from office365.sharepoint.client_context import ClientContext
+from office365.sharepoint.client_context import ClientContext
+from office365.runtime.auth.authentication_context import AuthenticationContext
 
 import logging
 
@@ -35,11 +39,28 @@ def cal_lean_point(item_desc: str) -> str:
         logging.debug(item_desc)
     return ""
 
-'''def sharepoint_auth():
+def sharepoint_auth_read(relative_url: str) -> pandas.DataFrame:
+        with open("./config_sharepoint.toml", "rb") as config_f:
+                config = tomllib.load(config_f)
+        sharepoint_url = config["excel.input"]["url"]
+        
+        ctx_auth = AuthenticationContext()
+        ctx_auth.with_interactive(config["azure"]["tenant_id"], config["azure"]["client_id"])
+        ctx = ClientContext(sharepoint_url, ctx_auth)
+        web = ctx.web
+        ctx.load(web)
+        ctx.execute_query()
+        #relative_url = "/sites/Snowflake/Shared Documents/Forms/Master Dimension.xlsx"
+        response = File.open_binary(ctx, relative_url)
 
-def read_sharepoint() -> DataFrame:
+        bytes_file_obj = io.BytesIO()
+        bytes_file_obj.write(response.content)
+        bytes_file_obj.seek(0)
 
-def write_sharepoint():'''
+        df = pandas.read_excel(bytes_file_obj)
+        return df
+
+#def write_sharepoint():
 
 if __name__ == "__main__":
     with open("./config_deploy.toml", "rb") as config_f:
@@ -213,14 +234,14 @@ if __name__ == "__main__":
         #parse item_type ## ask team to double check for sure
         item_type = ""
         if row["system"] == "Astra":
-            item_type = item_type_astra_dict.get(item_id)
+            item_type = item_type_astra_dict.get(item_id, "")
         else:
             pass
         result.append(item_type)
 
         #parse item_kind
         item_kind = "Other"
-        item_kinds = item_kind_astra_dict.get(item_id)
+        item_kinds = item_kind_astra_dict.get(item_id, "")
         item_kinds = item_kinds.upper()
         if item_kinds in fg_set:
             item_kind = 'Finished Good'
@@ -277,7 +298,10 @@ if __name__ == "__main__":
         '''COMCODE_DESCRIPTION is the item description. itmdes in ITMMAS is the item's own description, so all 238 output rows have COMCODE_DESCRIPTION equal to item_description. The 13 conflicts are where the file has the real USDA text, e.g. 1723931: B/S LEG MEAT 4/10 CVP vs UB Chicken, East Whl Leg Mt, 4/10 EBP. The description needs to come from a comcode lookup instead, such as COMPLETE_DAILY_MARKET_INDEX_DATA like the Aspen SQL in your comments.
 rm_product_class has several values per item. 171 of the 187 conflicts are listagg lists like LBST, LWNG, DTGH, and in 128 of them the file's value is one of the values in the list. Another 17 are cases where the file has 0. This is the same listagg issue as warehouse_id, and needs one rule for picking a single value.'''
 
-# write into excel 
+# write into excel
+
+#read from sharepoint to compare item_id in df
+df = sharepoint_auth_read("/sites/Snowflake/Shared Documents/Forms/Master Dimension.xlsx")
 
         
 
