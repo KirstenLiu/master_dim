@@ -5,6 +5,8 @@ import tomllib
 from snowflake.core import Root
 from snowflake.snowpark import Session
 
+#from office365.sharepoint.client_context import ClientContext
+
 import logging
 
 logging.basicConfig(
@@ -33,6 +35,12 @@ def cal_lean_point(item_desc: str) -> str:
         logging.debug(item_desc)
     return ""
 
+'''def sharepoint_auth():
+
+def read_sharepoint() -> DataFrame:
+
+def write_sharepoint():'''
+
 if __name__ == "__main__":
     with open("./config_deploy.toml", "rb") as config_f:
         config = tomllib.load(config_f)
@@ -48,7 +56,13 @@ if __name__ == "__main__":
     partial_state = 'select "item_id", "system",'
     for col in col_on_snowflake:
         if col != "item_id" and col != "system":
-            line = '    listagg(distinct "'+col+'", '+"""', ')            as """+'"'+col+'",\n'
+            if col == "rm_product_class":
+                #use nullif to turn blank into nulls, mode in sql return the most frequent value and rignore nulls
+                line = '    mode(nullif(trim("'+col+'"), \'\'))            as "'+col+'",\n'
+            elif col == "warehouse_id":
+                line = '    mode(nullif(trim("'+col+'"), \'\'))            as "'+col+'",\n'
+            else:
+                line = '    listagg(distinct "'+col+'", '+"""', ')            as """+'"'+col+'",\n'
             partial_state = partial_state + line
 
     partial_state = partial_state[:-2] +"""\nfrom PRD_EDW.FINAL_OUTPUT.FINAL_OUTPUT_INVOICELEVELDATABASE
@@ -259,7 +273,11 @@ if __name__ == "__main__":
         
         print(result, len(result))
 
-        
+        #data audit
+        '''COMCODE_DESCRIPTION is the item description. itmdes in ITMMAS is the item's own description, so all 238 output rows have COMCODE_DESCRIPTION equal to item_description. The 13 conflicts are where the file has the real USDA text, e.g. 1723931: B/S LEG MEAT 4/10 CVP vs UB Chicken, East Whl Leg Mt, 4/10 EBP. The description needs to come from a comcode lookup instead, such as COMPLETE_DAILY_MARKET_INDEX_DATA like the Aspen SQL in your comments.
+rm_product_class has several values per item. 171 of the 187 conflicts are listagg lists like LBST, LWNG, DTGH, and in 128 of them the file's value is one of the values in the list. Another 17 are cases where the file has 0. This is the same listagg issue as warehouse_id, and needs one rule for picking a single value.'''
+
+# write into excel 
 
         
 
