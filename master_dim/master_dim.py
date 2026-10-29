@@ -3,6 +3,8 @@ import re
 import numpy
 import pandas
 import tomllib
+from datetime import date
+from pathlib import Path
 
 #from pathmagic import File
 from snowflake.core import Root
@@ -22,6 +24,66 @@ logging.basicConfig(
 )
 
 EXCEL_FLAT_OUT = "./master_dim_output.xlsx"
+
+#weekly price book, flat file for now, will use sharepoint link in future. file name like "Price Book Final Effective 10.25.2026 to 10.31.2026.xlsx"
+PRICE_BOOK_DIR = Path(r"C:\Users\KirstenLiu\OneDrive - HV Randall Foods LLC\Desktop\kliu\proj\master_dimension")
+PRICE_BOOK_GLOB = "Price Book Final Effective *.xlsx"
+PRICE_BOOK_SHEET = "main"
+PRICE_BOOK_COLS = ["New Price", "Old Price", "Difference", "Frequency"]
+
+
+#Because some items now appear on several rows, item_id is no longer unique in the output. 
+#Anything downstream that treats it as a key will need to use item_id + Customer instead.
+def find_latest_price_book(folder: Path = PRICE_BOOK_DIR) -> Path:
+    #pick the file with the latest effective start date in its name, not by file modified time
+    pattern = re.compile(r"Effective (\d{1,2})\.(\d{1,2})\.(\d{4})")
+    dated_files = []
+    for f in folder.glob(PRICE_BOOK_GLOB):
+        if f.name.startswith("~$"): #excel lock file while workbook is open
+            continue
+        m = pattern.search(f.name)
+        if m:
+            month, day, year = map(int, m.groups())
+            dated_files.append((date(year, month, day), f))
+        else:
+            logging.warning("price book file name not in expected format: %s", f.name)
+
+    if not dated_files:
+        raise FileNotFoundError(f"no price book matching '{PRICE_BOOK_GLOB}' in {folder}")
+    effective_date, latest = max(dated_files)
+    logging.info("using price book %s effective %s", latest.name, effective_date)
+    return latest
+
+def read_price_book(path: Path, sheet_name: str = PRICE_BOOK_SHEET) -> pandas.DataFrame:
+    try:
+        df = pandas.read_excel(path, sheet_name=sheet_name, dtype={"Item #": str})
+    except PermissionError as e:
+        raise PermissionError(f"cannot read {path.name}, close it in Excel and rerun") from e
+
+    #Selection #, Prc Level, Customer only filled on first row of each customer block
+    df[["Selection #", "Prc Level", "Customer"]] = df[["Selection #", "Prc Level", "Customer"]].ffill()
+    df["Item #"] = df["Item #"].str.strip()
+    df = df.dropna(subset=["Item #"])
+    df = df[df["Item #"] != ""]
+    #avoid float noise like -0.2600000000000007 from the excel Difference formula
+    df[["New Price", "Old Price", "Difference"]] = df[["New Price", "Old Price", "Difference"]].round(4)
+    return df
+
+def map_price_book(df_result: pandas.DataFrame, df_price: pandas.DataFrame) -> pandas.DataFrame:
+    #same item can be priced for several customers, one output row per (item, customer)
+    key_comb = ["Item #", "Customer"]
+    price_per_customer = (
+        df_price[ key_comb + PRICE_BOOK_COLS]
+        .drop_duplicates()
+        .rename(columns={"Item #": "item_id"})
+    )
+    #left join on df_result so item without price will be intact
+    merged = df_result.merge(price_per_customer, on="item_id", how="left")
+
+    matched = merged.loc[merged["Customer"].notna(), "item_id"].nunique()
+    logging.info("price book mapped %d from price book of %d items into %d rows", matched, len(df_result), len(merged))
+    print(f"price book mapped {matched} from price book of {len(df_result)} items into {len(merged)} rows")
+    return merged
 
 def cal_lean_point(item_desc: str) -> str:
     #item_desc = "testing: wejhr kjh 45/55 sweijot"
@@ -317,6 +379,11 @@ rm_product_class has several values per item. 171 of the 187 conflicts are lista
     print("Write %d col from header %s of %d col from results, total %d rows" % (len(header), header, len(results[0]), len(results)))
     logging.debug("Write %d col from header %s of %d col from results, total %d rows", len(header), header, len(results[0]), len(results))
     df_result = pandas.DataFrame(results, columns=header)
+
+    #map New Price, Old Price, Difference, Frequency from latest weekly price book by item_id
+    df_price = read_price_book(find_latest_price_book())
+    df_result = map_price_book(df_result, df_price)
+
     df_result.to_excel(EXCEL_FLAT_OUT, index=False)
 
 #read from sharepoint to compare item_id in df
